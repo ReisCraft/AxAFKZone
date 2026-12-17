@@ -1,6 +1,8 @@
 package com.artillexstudios.axafkzone.zones;
 
+import com.artillexstudios.axafkzone.api.rewards.RewardOutcome;
 import com.artillexstudios.axafkzone.reward.Reward;
+import com.artillexstudios.axapi.scheduler.Scheduler;
 import com.artillexstudios.axafkzone.selection.Region;
 import com.artillexstudios.axafkzone.utils.RandomUtils;
 import com.artillexstudios.axafkzone.utils.TimeUtils;
@@ -28,6 +30,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CompletableFuture;
 
 import static com.artillexstudios.axafkzone.AxAFKZone.CONFIG;
 import static com.artillexstudios.axafkzone.AxAFKZone.MESSAGEUTILS;
@@ -191,10 +194,26 @@ public class Zone {
     }
 
     private void giveRewards(Player player, int newTime) {
-        List<Reward> rewardList = rollAndGiveRewards(player);
+        List<Reward> rewardList = rollRewards(player);
         if (rewardList.isEmpty()) return;
-        if (settings.getStringList("messages.reward").isEmpty()) return;
+        List<CompletableFuture<RewardOutcome>> outcomes = rewardList.stream()
+                .map(reward -> reward.deliver(player, name)).toList();
+        CompletableFuture.allOf(outcomes.toArray(CompletableFuture[]::new)).thenRun(() -> {
+            List<Reward> accepted = new ArrayList<>();
+            for (int i = 0; i < outcomes.size(); i++) {
+                RewardOutcome outcome = outcomes.get(i).join();
+                if (outcome == RewardOutcome.DELIVERED || outcome == RewardOutcome.STORED) {
+                    accepted.add(rewardList.get(i));
+                }
+            }
+            if (!accepted.isEmpty()) {
+                Scheduler.get().run(player, task -> sendRewardMessages(player, newTime, accepted), () -> {});
+            }
+        });
+    }
 
+    private void sendRewardMessages(Player player, int newTime, List<Reward> rewardList) {
+        if (!player.isOnline() || settings.getStringList("messages.reward").isEmpty()) return;
         String prefix = CONFIG.getString("prefix");
         boolean first = true;
         for (String string : settings.getStringList("messages.reward")) {
@@ -220,6 +239,12 @@ public class Zone {
     }
 
     public List<Reward> rollAndGiveRewards(Player player) {
+        List<Reward> rewardList = rollRewards(player);
+        rewardList.forEach(reward -> reward.deliver(player, name));
+        return rewardList;
+    }
+
+    private List<Reward> rollRewards(Player player) {
         List<Reward> rewardList = new ArrayList<>();
         if (rewards.isEmpty()) return rewardList;
 
@@ -237,7 +262,6 @@ public class Zone {
         for (int i = 0; i < rollAmount; i++) {
             Reward sel = RandomUtils.randomValue(chances);
             rewardList.add(sel);
-            sel.run(player);
         }
 
         return rewardList;
