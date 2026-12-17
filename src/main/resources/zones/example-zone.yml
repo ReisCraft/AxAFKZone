@@ -36,7 +36,9 @@ roll-amount: 3
 # chances can go over 100%
 # you can add as many rewards as you would like
 rewards:
-  - chance: 50.0
+  # optional: stable reward id, unique within the zone (recommended for add-ons)
+  - id: iron_ingot
+    chance: 50.0
     # optional: reward permission, set to "" or remove to disable
     permission: ""
     # optional: time spent in the afk zone required to get this reward, in seconds
@@ -45,7 +47,8 @@ rewards:
     display: "&#AAAAAA1x Iron Ingot"
     commands:
       - "give %player% iron_ingot 1"
-  - chance: 25.0
+  - id: diamond
+    chance: 25.0
     display: "&#88FFFF1x Diamond"
     items:
       - amount: 1

@@ -1,6 +1,8 @@
 package com.artillexstudios.axafkzone.zones;
 
+import com.artillexstudios.axafkzone.api.rewards.RewardOutcome;
 import com.artillexstudios.axafkzone.reward.Reward;
+import com.artillexstudios.axapi.scheduler.Scheduler;
 import com.artillexstudios.axafkzone.selection.Region;
 import com.artillexstudios.axafkzone.utils.RandomUtils;
 import com.artillexstudios.axafkzone.utils.TimeUtils;
@@ -16,18 +18,19 @@ import com.artillexstudios.axapi.utils.MessageUtils;
 import com.artillexstudios.axapi.utils.StringUtils;
 import com.artillexstudios.axapi.utils.Title;
 import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CompletableFuture;
 
 import static com.artillexstudios.axafkzone.AxAFKZone.CONFIG;
 import static com.artillexstudios.axafkzone.AxAFKZone.MESSAGEUTILS;
@@ -35,7 +38,7 @@ import static com.artillexstudios.axafkzone.AxAFKZone.MESSAGEUTILS;
 public class Zone {
     private final ConcurrentHashMap<Player, Integer> zonePlayers = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Player, BossBar> bossbars = new ConcurrentHashMap<>();
-    private final LinkedList<Reward> rewards = new LinkedList<>();
+    private volatile List<Reward> rewards = List.of();
     private final Cooldown<Player> cooldown = Cooldown.createSynchronized();
     private final MessageUtils msg;
     private final String name;
@@ -49,7 +52,7 @@ public class Zone {
         this.name = name;
         this.settings = settings;
         this.msg = new MessageUtils(settings.getBackingDocument(), "prefix", CONFIG.getBackingDocument());
-        reload();
+        if (!reload()) throw new IllegalArgumentException("Could not load AFK zone " + name);
     }
 
     public void tick() {
@@ -191,10 +194,26 @@ public class Zone {
     }
 
     private void giveRewards(Player player, int newTime) {
-        List<Reward> rewardList = rollAndGiveRewards(player);
+        List<Reward> rewardList = rollRewards(player);
         if (rewardList.isEmpty()) return;
-        if (settings.getStringList("messages.reward").isEmpty()) return;
+        List<CompletableFuture<RewardOutcome>> outcomes = rewardList.stream()
+                .map(reward -> reward.deliver(player, name)).toList();
+        CompletableFuture.allOf(outcomes.toArray(CompletableFuture[]::new)).thenRun(() -> {
+            List<Reward> accepted = new ArrayList<>();
+            for (int i = 0; i < outcomes.size(); i++) {
+                RewardOutcome outcome = outcomes.get(i).join();
+                if (outcome == RewardOutcome.DELIVERED || outcome == RewardOutcome.STORED) {
+                    accepted.add(rewardList.get(i));
+                }
+            }
+            if (!accepted.isEmpty()) {
+                Scheduler.get().run(player, task -> sendRewardMessages(player, newTime, accepted), () -> {});
+            }
+        });
+    }
 
+    private void sendRewardMessages(Player player, int newTime, List<Reward> rewardList) {
+        if (!player.isOnline() || settings.getStringList("messages.reward").isEmpty()) return;
         String prefix = CONFIG.getString("prefix");
         boolean first = true;
         for (String string : settings.getStringList("messages.reward")) {
@@ -220,12 +239,19 @@ public class Zone {
     }
 
     public List<Reward> rollAndGiveRewards(Player player) {
+        List<Reward> rewardList = rollRewards(player);
+        rewardList.forEach(reward -> reward.deliver(player, name));
+        return rewardList;
+    }
+
+    private List<Reward> rollRewards(Player player) {
         List<Reward> rewardList = new ArrayList<>();
-        if (rewards.isEmpty()) return rewardList;
+        List<Reward> configuredRewards = rewards;
+        if (configuredRewards.isEmpty()) return rewardList;
 
         int time = zonePlayers.getOrDefault(player, 0);
         Map<Reward, Double> chances = new HashMap<>();
-        for (Reward reward : rewards) {
+        for (Reward reward : configuredRewards) {
             String permission = reward.getPermission();
             if (permission != null && !permission.isBlank() && !player.hasPermission(permission)) continue;
             if (time < reward.getMinimumTime()) continue;
@@ -237,7 +263,6 @@ public class Zone {
         for (int i = 0; i < rollAmount; i++) {
             Reward sel = RandomUtils.randomValue(chances);
             rewardList.add(sel);
-            sel.run(player);
         }
 
         return rewardList;
@@ -245,6 +270,14 @@ public class Zone {
 
     public boolean reload() {
         if (!settings.reload()) return false;
+
+        List<Reward> candidate;
+        try {
+            candidate = Reward.loadAll(settings.getMapList("rewards"));
+        } catch (IllegalArgumentException failure) {
+            Bukkit.getLogger().warning("Invalid reward configuration in AFK zone " + name + ": " + failure.getMessage());
+            return false;
+        }
 
         this.region = new Region(
                 Serializers.LOCATION.deserialize(settings.getString("zone.location1")),
@@ -255,11 +288,7 @@ public class Zone {
         this.rewardSeconds = settings.getInt("reward-time-seconds", 180);
         this.rollAmount = settings.getInt("roll-amount", 1);
 
-        rewards.clear();
-        for (Map<Object, Object> map : settings.getMapList("rewards")) {
-            final Reward reward = new Reward(map);
-            rewards.add(reward);
-        }
+        this.rewards = candidate;
 
         return true;
     }
