@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 public class Reward {
+    private final String id;
     private final List<String> commands;
     private final List<ItemStack> items;
     private final String permission;
@@ -22,6 +23,7 @@ public class Reward {
     private final String display;
 
     public Reward(Map<Object, Object> str) {
+        this.id = RewardIdentity.from(str);
         this.items = new ArrayList<>();
         List<Map<Object, Object>> items = (List<Map<Object, Object>>) str.get("items");
         if (items != null) {
@@ -36,6 +38,10 @@ public class Reward {
         this.maximumTime = ((Number) str.getOrDefault("maximum-time", Integer.MAX_VALUE)).intValue();
         this.chance = ((Number) str.getOrDefault("chance", 10D)).doubleValue();
         this.commands = (List<String>) str.getOrDefault("commands", new ArrayList<>());
+    }
+
+    public String getId() {
+        return id;
     }
 
     public List<String> getCommands() {
