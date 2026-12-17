@@ -20,12 +20,20 @@ public class FileUtils {
                 final String fileName = file.getName().replace(".yml", "");
                 final Zone zone = ZoneManager.getZoneByName(fileName);
                 if (zone != null) {
-                    zone.reload();
+                    if (!zone.reload()) {
+                        Bukkit.getLogger().warning("Could not reload AFK zone " + fileName + "; existing reward definitions remain active.");
+                        continue;
+                    }
                     Bukkit.getConsoleSender().sendMessage(StringUtils.formatToString("&#CC0055╠ &#FF8855Reloaded zone &f%name%&#FF8855!".replace("%name%", fileName)));
                     continue;
                 }
 
-                load(fileName);
+                try {
+                    load(fileName);
+                } catch (IllegalArgumentException failure) {
+                    Bukkit.getLogger().warning("Could not load AFK zone " + fileName + ": " + failure.getMessage());
+                    continue;
+                }
                 Bukkit.getConsoleSender().sendMessage(StringUtils.formatToString("&#CC0055╠ &#FF8855Loaded zone &f%name%&#FF8855!".replace("%name%", fileName)));
             }
         }

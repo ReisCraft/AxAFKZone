@@ -38,6 +38,15 @@ class RewardIdentityTest {
     }
 
     @Test
+    void rejectsDuplicateExplicitIdsButKeepsEquivalentLegacyEntries() {
+        assertThrows(IllegalArgumentException.class, () -> Reward.loadAll(List.of(
+                Map.of("id", "coins", "commands", List.of("first")),
+                Map.of("id", "coins", "commands", List.of("second")))));
+        assertEquals(2, Reward.loadAll(List.of(Map.of("commands", List.of("same")),
+                Map.of("commands", List.of("same")))).size());
+    }
+
+    @Test
     void snapshotDoesNotExposeMutableRewardItems() {
         ItemStack original = new ItemStack(Material.DIAMOND, 2);
         List<String> commands = new ArrayList<>(List.of("example"));

@@ -8,9 +8,11 @@ import org.bukkit.inventory.ItemStack;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
@@ -40,6 +42,20 @@ public class Reward {
         this.maximumTime = ((Number) str.getOrDefault("maximum-time", Integer.MAX_VALUE)).intValue();
         this.chance = ((Number) str.getOrDefault("chance", 10D)).doubleValue();
         this.commands = (List<String>) str.getOrDefault("commands", new ArrayList<>());
+    }
+
+    /** Build a complete candidate list before publishing it to a live zone. */
+    public static List<Reward> loadAll(List<Map<Object, Object>> configurations) {
+        List<Reward> result = new ArrayList<>();
+        Set<String> explicitIds = new HashSet<>();
+        for (Map<Object, Object> configuration : configurations) {
+            Reward reward = new Reward(configuration);
+            if (configuration.get("id") != null && !explicitIds.add(reward.id)) {
+                throw new IllegalArgumentException("Duplicate reward id: " + reward.id);
+            }
+            result.add(reward);
+        }
+        return List.copyOf(result);
     }
 
     public String getId() {
