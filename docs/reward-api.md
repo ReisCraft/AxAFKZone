@@ -122,3 +122,45 @@ e reconciliação específicas de cada destino.
 Antes de publicar uma API estável, homologar em Paper real com e sem add-on,
 validar Folia, desconexões/reload e a recuperação com persistência real.
 Os testes unitários com schedulers simulados não substituem essa homologação.
+
+## Contrato de sessão e ciclos (ReisCraft #3)
+
+Carregue `com.artillexstudios.axafkzone.api.sessions.AfkSessionService` pelo Bukkit
+ServicesManager. O serviço publica snapshots imutáveis das sessões ativas e
+permite inscrição via `subscribe(Listener)`; feche a inscrição ao desligar o
+consumidor. Inscreva-se antes de consultar `activeSessions()` e reconcilie os
+snapshots pelo UUID estável da sessão. Os callbacks são dados puros, executados
+nas threads produtoras (tick/saída e conclusão da entrega), não eventos de
+entidade Bukkit: não bloqueie, não faça I/O síncrono nem altere jogador dentro
+do callback. Agende toda interação Bukkit no scheduler apropriado. Um
+consumidor não deve depender da ordem entre a conclusão de ciclos distintos.
+
+Uma sessão começa quando a primeira zona realmente aceita o jogador (após
+permissão/região/limite IP), termina ao deixar a última zona, desconectar,
+remover zona ou desligar. Zonas sobrepostas são representadas pela associação
+de zonas ao mesmo UUID de sessão; o tempo não é somado duas vezes. O relógio
+é o tick produtor existente, em passos de 50 ms concluídos com elegibilidade
+observada; não é um segundo cronômetro do addon nem extrapolação de tempo
+offline. O primeiro tick começa em zero e não se atribui tempo a intervalos
+não observados. O tempo até a próxima recompensa vem do contador existente
+por zona e o menor prazo é oferecido por `nextRewardMillis()`. Reload da
+configuração da mesma zona preserva a sessão e atualiza o prazo; exclusão ou
+desconexão encerra a sessão. O produtor não persiste sessões entre reinícios:
+consumidores devem fazer checkpoint dos valores autoritativos, sem reconstruir
+o intervalo não observado após um crash.
+
+`AfkSessionEvent` distingue entrada/saída agregada e mudanças de zona durante
+sobreposição, preservando motivo, UUID e duração final. `AfkCycleResult`
+informa o UUID do ciclo real, sessão, jogador, zona, tempo observado desde
+entrada/último ciclo da zona e os resultados finais por UUID de operação,
+inclusive ciclos vazios. Os grants temporizados trazem `sessionId` e
+`cycleId` adicionais; construtor legado, entrega direta e identificadores de
+operação continuam válidos. O resultado terminal do interceptor significa
+responsabilidade transferida ou descarte durável, não confirmação de uma
+entrega externa posterior.
+
+Artefato: compilar o produtor desta revisão e instalar via Maven local antes
+de compilar o addon. A versão upstream permanece inalterada; a revisão
+compatível deve ser fixada na documentação do consumidor. Não há alteração de
+sorteio, política de recompensa nem configuração nativa de mensagens neste
+contrato. Testes e homologação real pendentes.

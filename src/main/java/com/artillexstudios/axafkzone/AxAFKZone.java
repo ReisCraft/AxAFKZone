@@ -1,6 +1,9 @@
 package com.artillexstudios.axafkzone;
 
 import com.artillexstudios.axafkzone.commands.CommandManager;
+import com.artillexstudios.axafkzone.api.sessions.AfkSessionService;
+import com.artillexstudios.axafkzone.sessions.SessionRegistry;
+import org.bukkit.plugin.ServicePriority;
 import com.artillexstudios.axafkzone.listeners.WandListeners;
 import com.artillexstudios.axafkzone.listeners.WorldListeners;
 import com.artillexstudios.axafkzone.placeholders.Placeholders;
@@ -59,13 +62,14 @@ public final class AxAFKZone extends AxPlugin {
         LANG = new Config(new File(getDataFolder(), "lang.yml"), getResource("lang.yml"), GeneralSettings.builder().setUseDefaults(false).build(), LoaderSettings.builder().setAutoUpdate(true).build(), DumperSettings.DEFAULT, UpdaterSettings.builder().setVersioning(new BasicVersioning("version")).build());
 
         NumberUtils.reload();
-        TickZones.start();
 
         MESSAGEUTILS = new MessageUtils(LANG.getBackingDocument(), "prefix", CONFIG.getBackingDocument());
 
         CommandManager.load();
         Placeholders.load();
         FileUtils.loadAll();
+        getServer().getServicesManager().register(AfkSessionService.class, SessionRegistry.get(), this, ServicePriority.Normal);
+        TickZones.start();
 
         getServer().getPluginManager().registerEvents(new WandListeners(), this);
         getServer().getPluginManager().registerEvents(new WorldListeners(), this);
@@ -82,8 +86,10 @@ public final class AxAFKZone extends AxPlugin {
         if (metrics != null) metrics.cancel();
         TickZones.stop();
         for (Zone zone : ZoneManager.getZones().values()) {
-            zone.disable();
+            zone.disable(com.artillexstudios.axafkzone.api.sessions.AfkSessionEvent.EndReason.SHUTDOWN);
         }
+        SessionRegistry.get().shutdown();
+        getServer().getServicesManager().unregister(AfkSessionService.class, SessionRegistry.get());
     }
 
     @Override

@@ -1,6 +1,9 @@
 package com.artillexstudios.axafkzone.zones;
 
 import com.artillexstudios.axafkzone.api.rewards.RewardOutcome;
+import com.artillexstudios.axafkzone.api.sessions.AfkCycleResult;
+import com.artillexstudios.axafkzone.api.sessions.AfkSessionEvent.EndReason;
+import com.artillexstudios.axafkzone.sessions.SessionRegistry;
 import com.artillexstudios.axafkzone.reward.Reward;
 import com.artillexstudios.axapi.scheduler.Scheduler;
 import com.artillexstudios.axafkzone.selection.Region;
@@ -43,10 +46,11 @@ public class Zone {
     private final MessageUtils msg;
     private final String name;
     private final Config settings;
-    private Region region;
+    private volatile Region region;
     private int ticks = 0;
-    private int rewardSeconds;
+    private volatile int rewardSeconds;
     private int rollAmount;
+    private boolean disabled;
 
     public Zone(String name, Config settings) {
         this.name = name;
@@ -55,7 +59,8 @@ public class Zone {
         if (!reload()) throw new IllegalArgumentException("Could not load AFK zone " + name);
     }
 
-    public void tick() {
+    public synchronized void tick() {
+        if (disabled) return;
         boolean runChecks = ++ticks % 20 == 0;
 
         final Set<Player> players = region.getPlayersInZone();
@@ -63,13 +68,13 @@ public class Zone {
             Player player = it.next().getKey();
             if (!player.isOnline()) {
                 players.remove(player);
-                leave(player, it);
+                leave(player, it, EndReason.DISCONNECTED);
                 continue;
             }
 
             // player left
             if (!players.contains(player)) {
-                leave(player, it);
+                leave(player, it, EndReason.INELIGIBLE);
                 continue;
             }
 
@@ -82,6 +87,7 @@ public class Zone {
                     if (CONFIG.getBoolean("reset-after-reward", false)) zonePlayers.put(player, 0);
                 }
 
+                SessionRegistry.get().countdown(player.getUniqueId(), name, timeUntilNext(player));
                 sendTitle(player);
                 sendActionbar(player);
                 updateBossbar(player);
@@ -92,7 +98,7 @@ public class Zone {
         int ipLimit = CONFIG.getInt("zone-per-ip-limit", -1);
         // player entered
         for (Player player : players) {
-            if (cooldown.hasCooldown(player)) continue;
+            if (!player.isOnline() || cooldown.hasCooldown(player)) continue;
             if (ipLimit != -1 && countIPAccounts(player) >= ipLimit) {
                 MESSAGEUTILS.sendLang(player, "zone.ip-limit");
                 cooldown.addCooldown(player, 3_000L);
@@ -125,6 +131,7 @@ public class Zone {
 
         msg.sendLang(player, "messages.entered", Map.of("%time%", TimeUtils.fancyTime(rewardSeconds * 1_000L)));
         zonePlayers.put(player, 0);
+        SessionRegistry.get().enter(player.getUniqueId(), player.getName(), name, timeUntilNext(player));
 
         Section section;
         if ((section = settings.getSection("in-zone.bossbar")) != null) {
@@ -141,15 +148,17 @@ public class Zone {
         sendActionbar(player);
     }
 
-    private void leave(Player player, Iterator<Map.Entry<Player, Integer>> it) {
+    private void leave(Player player, Iterator<Map.Entry<Player, Integer>> it, EndReason reason) {
+        int time = zonePlayers.getOrDefault(player, 0);
+        it.remove();
+        SessionRegistry.get().leave(player.getUniqueId(), name, reason);
         ZoneManager.setZoneOfPlayer(player, null);
         if (player.isOnline()) {
-            msg.sendLang(player, "messages.left", Map.of("%time%", TimeUtils.fancyTime(zonePlayers.get(player) * 1_000L)));
+            msg.sendLang(player, "messages.left", Map.of("%time%", TimeUtils.fancyTime(time * 1_000L)));
         }
-        it.remove();
         BossBar bossBar = bossbars.remove(player);
         if (bossBar != null) bossBar.remove();
-        removeTitle(player);
+        if (player.isOnline()) removeTitle(player);
     }
 
     private void sendTitle(Player player) {
@@ -194,18 +203,29 @@ public class Zone {
     }
 
     private void giveRewards(Player player, int newTime) {
+        var registry = SessionRegistry.get();
+        var cycle = registry.beginCycle(player.getUniqueId(), name);
         List<Reward> rewardList = rollRewards(player);
-        if (rewardList.isEmpty()) return;
-        List<CompletableFuture<RewardOutcome>> outcomes = rewardList.stream()
-                .map(reward -> reward.deliver(player, name)).toList();
+        if (rewardList.isEmpty()) {
+            registry.completeCycle(cycle, List.of());
+            return;
+        }
+        List<Reward.Issued> issued = rewardList.stream().map(reward -> reward.issue(player, name,
+                cycle == null ? null : cycle.sessionId(), cycle == null ? null : cycle.cycleId())).toList();
+        List<CompletableFuture<RewardOutcome>> outcomes = issued.stream()
+                .map(reward -> reward.outcome().exceptionally(failure -> RewardOutcome.UNCERTAIN)).toList();
         CompletableFuture.allOf(outcomes.toArray(CompletableFuture[]::new)).thenRun(() -> {
             List<Reward> accepted = new ArrayList<>();
+            List<AfkCycleResult.Operation> operations = new ArrayList<>();
             for (int i = 0; i < outcomes.size(); i++) {
                 RewardOutcome outcome = outcomes.get(i).join();
+                var grant = issued.get(i).grant();
+                operations.add(new AfkCycleResult.Operation(grant.operationId(), grant.rewardId(), grant.display(), outcome));
                 if (outcome == RewardOutcome.DELIVERED || outcome == RewardOutcome.STORED) {
                     accepted.add(rewardList.get(i));
                 }
             }
+            registry.completeCycle(cycle, operations);
             if (!accepted.isEmpty()) {
                 Scheduler.get().run(player, task -> sendRewardMessages(player, newTime, accepted), () -> {});
             }
@@ -268,7 +288,7 @@ public class Zone {
         return rewardList;
     }
 
-    public boolean reload() {
+    public synchronized boolean reload() {
         if (!settings.reload()) return false;
 
         List<Reward> candidate;
@@ -279,27 +299,44 @@ public class Zone {
             return false;
         }
 
+        int candidateSeconds = settings.getInt("reward-time-seconds", 180);
+        if (candidateSeconds <= 0) {
+            Bukkit.getLogger().warning("Invalid reward-time-seconds in AFK zone " + name);
+            return false;
+        }
         this.region = new Region(
                 Serializers.LOCATION.deserialize(settings.getString("zone.location1")),
                 Serializers.LOCATION.deserialize(settings.getString("zone.location2")),
                 this
         );
 
-        this.rewardSeconds = settings.getInt("reward-time-seconds", 180);
+        this.rewardSeconds = candidateSeconds;
         this.rollAmount = settings.getInt("roll-amount", 1);
 
         this.rewards = candidate;
+        zonePlayers.forEach((player, time) -> SessionRegistry.get().countdown(player.getUniqueId(), name, timeUntilNext(player)));
 
         return true;
     }
 
     public void disable() {
+        disable(EndReason.ZONE_REMOVED);
+    }
+
+    public synchronized void disable(EndReason reason) {
+        disabled = true;
+        for (Player player : zonePlayers.keySet()) {
+            SessionRegistry.get().leave(player.getUniqueId(), name, reason);
+            if (ZoneManager.getZone(player) == this) ZoneManager.setZoneOfPlayer(player, null);
+        }
+        zonePlayers.clear();
         for (BossBar bossBar : bossbars.values()) {
             bossBar.remove();
         }
+        bossbars.clear();
     }
 
-    public void setRegion(Region region) {
+    public synchronized void setRegion(Region region) {
         this.region = region;
         settings.set("zone.location1", Serializers.LOCATION.serialize(region.getCorner1()));
         settings.set("zone.location2", Serializers.LOCATION.serialize(region.getCorner2()));

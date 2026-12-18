@@ -2,6 +2,7 @@ package com.artillexstudios.axafkzone.schedulers;
 
 import com.artillexstudios.axafkzone.listeners.WandListeners;
 import com.artillexstudios.axafkzone.zones.Zone;
+import com.artillexstudios.axafkzone.sessions.SessionRegistry;
 import com.artillexstudios.axafkzone.zones.ZoneManager;
 import com.artillexstudios.axapi.executor.ExceptionReportingScheduledThreadPool;
 
@@ -21,6 +22,7 @@ public class TickZones {
                     zone.tick();
                 }
 
+                SessionRegistry.get().pulse();
                 WandListeners.getSelections().forEach((player, selection) -> {
                     selection.show(player);
                 });

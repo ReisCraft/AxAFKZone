@@ -1,6 +1,8 @@
 package com.artillexstudios.axafkzone.listeners;
 
 import com.artillexstudios.axafkzone.zones.Zone;
+import com.artillexstudios.axafkzone.sessions.SessionRegistry;
+import org.bukkit.event.player.PlayerQuitEvent;
 import com.artillexstudios.axafkzone.zones.ZoneManager;
 import com.artillexstudios.axapi.scheduler.Scheduler;
 import org.bukkit.World;
@@ -11,6 +13,11 @@ import org.bukkit.event.world.WorldUnloadEvent;
 import org.jetbrains.annotations.NotNull;
 
 public class WorldListeners implements Listener {
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        SessionRegistry.get().disconnect(event.getPlayer().getUniqueId());
+    }
 
     @EventHandler
     public void onLoad(@NotNull WorldLoadEvent event) {

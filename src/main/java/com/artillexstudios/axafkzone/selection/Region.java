@@ -28,7 +28,7 @@ public class Region {
     }
 
     public Set<Player> getPlayersInZone() {
-        if (world == null) return Set.of();
+        if (world == null) return new HashSet<>();
         final HashSet<Player> players = new HashSet<>();
 
         String permission = zone.getSettings().getString("permission");

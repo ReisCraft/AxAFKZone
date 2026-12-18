@@ -14,13 +14,22 @@ import java.util.UUID;
  */
 public record RewardGrant(UUID operationId, UUID playerId, String playerName, String zone,
                           String rewardId, String display, Instant issuedAt,
-                          List<ItemStack> items, List<String> commands) {
+                          List<ItemStack> items, List<String> commands, UUID sessionId, UUID cycleId) {
+    /** Backward-compatible constructor for direct and legacy grants without a timed cycle. */
+    public RewardGrant(UUID operationId, UUID playerId, String playerName, String zone,
+                       String rewardId, String display, Instant issuedAt,
+                       List<ItemStack> items, List<String> commands) {
+        this(operationId, playerId, playerName, zone, rewardId, display, issuedAt, items, commands, null, null);
+    }
+
     public RewardGrant {
         Objects.requireNonNull(operationId, "operationId");
         Objects.requireNonNull(playerId, "playerId");
         Objects.requireNonNull(playerName, "playerName");
         Objects.requireNonNull(rewardId, "rewardId");
         Objects.requireNonNull(issuedAt, "issuedAt");
+        if ((sessionId == null) != (cycleId == null))
+            throw new IllegalArgumentException("session and cycle identifiers must be supplied together");
         items = copyItems(items);
         commands = List.copyOf(commands);
     }

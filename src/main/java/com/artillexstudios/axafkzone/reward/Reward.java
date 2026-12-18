@@ -96,9 +96,16 @@ public class Reward {
 
     /** One independently identified grant per call, including repeated rolls. */
     public CompletableFuture<RewardOutcome> deliver(Player player, String zone) {
+        return issue(player, zone, null, null).outcome();
+    }
+
+    /** Correlates the actual grant and its terminal result without changing operation identity. */
+    public record Issued(RewardGrant grant, CompletableFuture<RewardOutcome> outcome) {}
+
+    public Issued issue(Player player, String zone, UUID sessionId, UUID cycleId) {
         RewardGrant grant = new RewardGrant(UUID.randomUUID(), player.getUniqueId(), player.getName(),
-                zone, id, display, Instant.now(), items, commands);
-        return new RewardDelivery(player, grant).start();
+                zone, id, display, Instant.now(), items, commands, sessionId, cycleId);
+        return new Issued(grant, new RewardDelivery(player, grant).start());
     }
 
     @Override
