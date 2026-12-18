@@ -17,6 +17,7 @@ public class WorldListeners implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         SessionRegistry.get().disconnect(event.getPlayer().getUniqueId());
+        for (Zone zone : ZoneManager.getZones().values()) zone.playerDisconnected(event.getPlayer());
     }
 
     @EventHandler

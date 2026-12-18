@@ -164,3 +164,9 @@ de compilar o addon. A versão upstream permanece inalterada; a revisão
 compatível deve ser fixada na documentação do consumidor. Não há alteração de
 sorteio, política de recompensa nem configuração nativa de mensagens neste
 contrato. Testes e homologação real pendentes.
+
+A saída também enfileira a remoção da chave `Player` no worker do produtor antes
+da próxima inspeção da região. Isso evita reaproveitar o contador da conexão
+anterior mesmo quando o jogador reconecta entre duas inspeções. Alterações no
+mundo observado são publicadas em campo volátil; invalidar o mundo não mantém
+uma sessão elegível indevidamente.

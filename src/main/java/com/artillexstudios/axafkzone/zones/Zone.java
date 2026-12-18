@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CompletableFuture;
 
 import static com.artillexstudios.axafkzone.AxAFKZone.CONFIG;
@@ -41,6 +42,7 @@ import static com.artillexstudios.axafkzone.AxAFKZone.MESSAGEUTILS;
 public class Zone {
     private final ConcurrentHashMap<Player, Integer> zonePlayers = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Player, BossBar> bossbars = new ConcurrentHashMap<>();
+    private final ConcurrentLinkedQueue<Player> disconnected = new ConcurrentLinkedQueue<>();
     private volatile List<Reward> rewards = List.of();
     private final Cooldown<Player> cooldown = Cooldown.createSynchronized();
     private final MessageUtils msg;
@@ -50,7 +52,7 @@ public class Zone {
     private int ticks = 0;
     private volatile int rewardSeconds;
     private int rollAmount;
-    private boolean disabled;
+    private volatile boolean disabled;
 
     public Zone(String name, Config settings) {
         this.name = name;
@@ -61,6 +63,13 @@ public class Zone {
 
     public synchronized void tick() {
         if (disabled) return;
+        for (Player player; (player = disconnected.poll()) != null;) {
+            zonePlayers.remove(player);
+            SessionRegistry.get().leave(player.getUniqueId(),name,EndReason.DISCONNECTED);
+            if (ZoneManager.getZone(player) == this) ZoneManager.setZoneOfPlayer(player,null);
+            BossBar bar = bossbars.remove(player);
+            if (bar != null) bar.remove();
+        }
         boolean runChecks = ++ticks % 20 == 0;
 
         final Set<Player> players = region.getPlayersInZone();
@@ -319,6 +328,11 @@ public class Zone {
         return true;
     }
 
+    /** Queued from the quit event; the existing producer worker removes stale Player keys before the next scan. */
+    public void playerDisconnected(Player player) {
+        if (!disabled) disconnected.add(player);
+    }
+
     public void disable() {
         disable(EndReason.ZONE_REMOVED);
     }
@@ -330,6 +344,7 @@ public class Zone {
             if (ZoneManager.getZone(player) == this) ZoneManager.setZoneOfPlayer(player, null);
         }
         zonePlayers.clear();
+        disconnected.clear();
         for (BossBar bossBar : bossbars.values()) {
             bossBar.remove();
         }

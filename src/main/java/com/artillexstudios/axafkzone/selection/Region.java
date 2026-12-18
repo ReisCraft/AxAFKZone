@@ -15,7 +15,7 @@ public class Region {
     private final Location corner1;
     private final Location corner2;
     private final Location center;
-    private World world;
+    private volatile World world;
     private final Zone zone;
 
     public Region(Location corner1, Location corner2, @NotNull Zone zone) {
@@ -28,13 +28,14 @@ public class Region {
     }
 
     public Set<Player> getPlayersInZone() {
-        if (world == null) return new HashSet<>();
+        World activeWorld = world;
+        if (activeWorld == null) return new HashSet<>();
         final HashSet<Player> players = new HashSet<>();
 
         String permission = zone.getSettings().getString("permission");
         for (Player player : Bukkit.getOnlinePlayers()) {
             if (player.isDead()) continue;
-            if (!player.getWorld().equals(world)) continue;
+            if (!player.getWorld().equals(activeWorld)) continue;
             if (!permission.isBlank() && !player.hasPermission(permission)) continue;
 
             final Location loc = player.getLocation();
