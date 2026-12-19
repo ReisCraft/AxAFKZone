@@ -118,7 +118,7 @@ e reconciliação específicas de cada destino.
 
 ## Validação
 
-`mvn verify` compila e executa os testes antes de produzir o JAR.
+`mvn verify` compila e executa os testes antes de produzir o JAR. O core mantém o alvo Java 21 (`--release 21`); Mockito 5.20.0 usa Byte Buddy 1.17.7 para permitir executar a suíte também no JDK 25, sem desativar os testes.
 Antes de publicar uma API estável, homologar em Paper real com e sem add-on,
 validar Folia, desconexões/reload e a recuperação com persistência real.
 Os testes unitários com schedulers simulados não substituem essa homologação.
