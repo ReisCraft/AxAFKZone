@@ -64,6 +64,7 @@ final class RewardDelivery {
                                 : switch (decision) {
                                     case STORED -> RewardOutcome.STORED;
                                     case DISCARDED -> RewardOutcome.DISCARDED;
+                                    case REJECTED -> RewardOutcome.REJECTED;
                                     case PASS -> RewardOutcome.NOT_DELIVERED;
                                 };
                         onPlayer(() -> {
@@ -167,3 +168,4 @@ final class RewardDelivery {
         else Bukkit.getLogger().log(Level.WARNING, message, failure);
     }
 }
+

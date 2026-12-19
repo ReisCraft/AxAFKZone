@@ -158,6 +158,19 @@ class RewardDeliveryTest {
     }
 
     @Test
+    void knownRefusalDoesNotFallBackOrBecomeUncertain() {
+        when(services.load(RewardInterceptor.class)).thenReturn(ignored ->
+                CompletableFuture.completedFuture(RewardDecision.REJECTED));
+        var result = new RewardDelivery(player, grant(List.of("reward %player%"))).start();
+        advanceEntity();
+        advanceEntity();
+        assertEquals(RewardOutcome.REJECTED, result.join());
+        assertTrue(global.isEmpty());
+        verifyNoInteractions(inventory);
+        assertEquals(RewardOutcome.REJECTED, assertInstanceOf(PlayerRewardEvent.class, events.getLast()).getOutcome());
+    }
+
+    @Test
     void explicitPassAllowsDefaultButFailureDoesNot() {
         when(services.load(RewardInterceptor.class)).thenReturn(ignored -> CompletableFuture.completedFuture(RewardDecision.PASS));
         var passed = new RewardDelivery(player, grant(List.of())).start();
@@ -194,3 +207,4 @@ class RewardDeliveryTest {
         assertEquals(RewardOutcome.UNCERTAIN, result.join());
     }
 }
+

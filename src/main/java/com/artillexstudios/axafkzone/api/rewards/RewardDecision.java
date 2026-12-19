@@ -7,5 +7,8 @@ public enum RewardDecision {
     /** The interceptor durably accepted responsibility for the grant. */
     STORED,
     /** The interceptor durably recorded an intentional discard. */
-    DISCARDED
+    DISCARDED,
+    /** The interceptor definitively refused admission before any effect; do not fall back or retry. */
+    REJECTED
 }
+

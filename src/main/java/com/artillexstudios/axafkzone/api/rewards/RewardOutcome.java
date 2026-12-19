@@ -9,5 +9,8 @@ public enum RewardOutcome {
     /** No delivery attempted, e.g. player session retired before dispatch. */
     NOT_DELIVERED,
     /** Partial or unknown external effect; never automatically replay. */
-    UNCERTAIN
+    UNCERTAIN,
+    /** Known refusal before storage or delivery, for example a full consumer inbox. */
+    REJECTED
 }
+

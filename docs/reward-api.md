@@ -64,7 +64,8 @@ uma atualização oficial do upstream.
 4. O provider retorna um `CompletionStage<RewardDecision>`:
    - `PASS`: nenhuma ação externa ocorreu, autorização para entrega padrão;
    - `STORED`: responsabilidade transferida e confirmada de forma durável;
-   - `DISCARDED`: descarte intencional registrado de forma durável.
+   - `DISCARDED`: descarte intencional registrado de forma durável;
+   - `REJECTED`: recusa conhecida antes de qualquer armazenamento/entrega (ex.: limite atingido); não autoriza fallback, não gera retry nem representa descarte durável.
 5. O produtor aguarda a resposta sem bloquear a thread do jogador, com limite
    de 30 segundos. A exceção, resposta nula ou timeout gera `UNCERTAIN`, sem
    fallback ou retry automático. Uma confirmação tardia deve ser reconciliada
@@ -105,6 +106,7 @@ remove itens do inventário do jogador: isso pode destruir itens preexistentes.
 | DISCARDED | Provider confirmou descarte; não houve entrega padrão. |
 | CANCELLED | Evento pré-entrega cancelado; não houve entrega padrão. |
 | NOT_DELIVERED | Sessão indisponível antes de entrega conhecida. |
+| REJECTED | Consumidor recusou a admissão antes de produzir efeitos; nenhuma entrega padrão. |
 | UNCERTAIN | Falha ou efeito potencialmente parcial; requer reconciliação. |
 
 A API não implementa uma caixa persistente nem uma outbox durável no produtor.
@@ -170,3 +172,4 @@ da próxima inspeção da região. Isso evita reaproveitar o contador da conexã
 anterior mesmo quando o jogador reconecta entre duas inspeções. Alterações no
 mundo observado são publicadas em campo volátil; invalidar o mundo não mantém
 uma sessão elegível indevidamente.
+
